@@ -25,4 +25,4 @@ ENV APP_VERSION=$APP_VERSION
 
 # gunicorn is a production web server; Flask's built-in server is for development only.
 # "app:app" = <file name without .py>:<Flask object name>. Change it if yours differ.
-CMD ["gunicorn", "--workers", "2", "--bind", "0.0.0.0:5000", "app:app"]
+CMD ["gunicorn", "--workers", "2", "--bind", "0.0.0.0:5000", "--access-logfile", "-", "app:app"]
