@@ -1,0 +1,48 @@
+# Alert rules. "for" = how long the problem must last before anyone is notified (stops false alarms).
+groups:
+  - name: quasar
+    rules:
+      - alert: QuasarAppDown
+        expr: probe_success{job="app-health"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Quasar app is DOWN on {{ $labels.server }}"
+          description: "{{ $labels.instance }} has failed its health check for over 1 minute."
+
+      - alert: ExporterDown
+        expr: up{job=~"node|cadvisor"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.job }} on {{ $labels.server }} is not answering"
+          description: "Prometheus cannot reach {{ $labels.instance }}. The server may be down, or a security group rule changed."
+
+      - alert: HighCPU
+        expr: 100 * (1 - avg by (server) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU above 80% on {{ $labels.server }}"
+          description: 'CPU has averaged {{ $value | printf "%.0f" }}% for 5 minutes.'
+
+      - alert: HighMemory
+        expr: 100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Memory above 85% on {{ $labels.server }}"
+          description: 'Memory use is {{ $value | printf "%.0f" }}%.'
+
+      - alert: DiskAlmostFull
+        expr: 100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"}) > 85
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk above 85% on {{ $labels.server }}"
+          description: 'The root disk is {{ $value | printf "%.0f" }}% full.'
