@@ -1,3 +1,4 @@
+import os
 import time
 from flask import Flask, jsonify, render_template_string, request
 import requests
@@ -118,7 +119,7 @@ def index():
 
 @app.route("/health")
 def health():
-    return jsonify(status="healthy", service="weather-dashboard", runtime="python"), 200
+    return jsonify(status="ok", version=os.environ.get("APP_VERSION", "dev")), 200
 
 
 @app.route("/metrics")

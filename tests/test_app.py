@@ -30,9 +30,17 @@ def test_index_page_with_mocked_api(client):
 
 
 def test_health_endpoint(client):
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json["status"] == "healthy"
+    with patch.dict("os.environ", {}, clear=True):
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json == {"status": "ok", "version": "dev"}
+
+
+def test_health_endpoint_reports_app_version(client):
+    with patch.dict("os.environ", {"APP_VERSION": "abc123"}):
+        response = client.get("/health")
+        assert response.status_code == 200
+        assert response.json == {"status": "ok", "version": "abc123"}
 
 
 def test_metrics_endpoint(client):
