@@ -1,3 +1,4 @@
+import os
 import time
 from flask import Flask, jsonify, render_template_string, request
 import requests
@@ -83,7 +84,7 @@ def index():
     <!DOCTYPE html>
     <html>
     <head>
-        <title>DevOps Python Weather Dashboard</title>
+        <title>DevOps Python Weather Dashboard v1.1</title>
         <style>
             body { font-family: Arial, sans-serif; background: #f0f2f5; padding: 40px; color: #333; }
             .container { max-width: 600px; margin: 0 auto; background: white; padding: 30px; border-radius: 10px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
@@ -118,7 +119,7 @@ def index():
 
 @app.route("/health")
 def health():
-    return jsonify(status="healthy", service="weather-dashboard", runtime="python"), 200
+    return jsonify(status="ok", version=os.environ.get("APP_VERSION", "dev")), 200
 
 
 @app.route("/metrics")

@@ -1,0 +1,100 @@
+# Quasar pipeline
+#   Pull request into main -> unit tests only (on GitHub's machines: PR code is untrusted).
+#   Push/merge to main     -> unit tests -> build + push image -> deploy to test -> deploy to prod.
+#   Build and deploy jobs run on OUR build server (self-hosted runner labelled quasar-build).
+name: pipeline
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:        # "Run workflow" button, handy for demos
+
+# One run per branch at a time; never cancel a deploy half-way through.
+concurrency:
+  group: pipeline-${{ github.ref }}
+  cancel-in-progress: false
+
+# The workflow's GitHub token can only read the repo.
+permissions:
+  contents: read
+
+env:
+  # Every image is named after the exact commit it was built from, in the account's private ECR registry.
+  IMAGE: ${{ vars.ECR_REGISTRY }}/quasar:${{ github.sha }}
+
+jobs:
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Run pytest
+        run: pytest -q
+
+  build:
+    name: Build and push image
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, linux, quasar-build]
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build image
+        run: docker build --pull --build-arg APP_VERSION="$GITHUB_SHA" -t "$IMAGE" .
+      - name: Push image to ECR     # no login step: Docker uses the server's IAM role via the ECR helper
+        run: docker push "$IMAGE"
+
+  deploy-test:
+    name: Deploy to test
+    needs: build
+    runs-on: [self-hosted, linux, quasar-build]
+    env:
+      HOST: ${{ vars.TEST_HOST }}          # test server's private IP
+    steps:
+      - uses: actions/checkout@v6
+      - name: Deploy over SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          # RUNNER_TEMP is wiped after every job, so the key never stays on disk.
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          ssh -i "$RUNNER_TEMP/deploy_key" -o StrictHostKeyChecking=accept-new \
+            "deploy@$HOST" "bash -s -- $IMAGE" < scripts/deploy.sh
+      - name: Smoke test over the network
+        run: |
+          body=$(curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "http://$HOST/health")
+          echo "$body"
+          grep -q "$GITHUB_SHA" <<< "$body"     # the new build, not an old one, is answering
+          curl -fsS -o /dev/null "http://$HOST/"
+
+  deploy-prod:
+    name: Deploy to production
+    needs: deploy-test
+    runs-on: [self-hosted, linux, quasar-build]
+    env:
+      HOST: ${{ vars.PROD_HOST }}          # prod server's private IP (for SSH)
+      URL: ${{ vars.PROD_URL }}            # prod's public address, e.g. http://<alb-dns-name>
+    steps:
+      - uses: actions/checkout@v6
+      - name: Deploy over SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+        run: |
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          ssh -i "$RUNNER_TEMP/deploy_key" -o StrictHostKeyChecking=accept-new \
+            "deploy@$HOST" "bash -s -- $IMAGE" < scripts/deploy.sh
+      - name: Smoke test the public address
+        run: |
+          body=$(curl -fsS --retry 10 --retry-delay 3 --retry-all-errors "$URL/health")
+          echo "$body"
+          grep -q "$GITHUB_SHA" <<< "$body"     # the new build, not an old one, is answering
+          curl -fsS -o /dev/null "$URL/"
